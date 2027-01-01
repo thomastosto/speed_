@@ -8,15 +8,37 @@ N’hésite pas à utiliser la flèche gauche pour relire la phrase en cours, pu
 
 const MIN_WPM = 60;
 const MAX_WPM = 800;
-const PDF_WORKER_URL =
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-
-
 const SENTENCE_END_RE = /[.!?…][\s\u00A0\u202F»”’)"'\]]*$/;
 const CLAUSE_END_RE = /[,;:—–][\s\u00A0\u202F»”’)"'\]]*$/;
 const ATTACH_PREV_RE = /^[.,;:!?»”’)\]]+$/;
 const ATTACH_NEXT_RE = /^[«“‘(\[—–-]+$/;
 const ALNUM_CHAR_RE = /[\p{L}\p{N}]/u;
+const THEME_STORAGE_KEY = "rsvp-theme";
+const VALID_THEMES = ["clair", "sepia", "sombre", "nuit"];
+const PDF_WORKER_URL =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+function getPreferredTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (VALID_THEMES.includes(saved)) return saved;
+  } catch (_) {}
+  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "sombre"
+    : "clair";
+}
+
+function applyTheme(theme, persist = false) {
+  const safeTheme = VALID_THEMES.includes(theme) ? theme : "clair";
+  document.documentElement.setAttribute("data-theme", safeTheme);
+  document.querySelectorAll(".theme-btn").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.theme === safeTheme));
+  });
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, safeTheme);
+    } catch (_) {}
+  }
+}
 
 const state = {
     tokens: [],
@@ -276,9 +298,11 @@ function clearTimer() {
 
 function pause() {
   state.isPlaying = false;
+  document.body.classList.remove("is-reading");
   clearTimer();
   updatePlayButton();
 }
+
 
 function scheduleNextWord() {
   clearTimer();
@@ -305,6 +329,7 @@ function play() {
     state.currentIndex = 0;
   }
   state.isPlaying = true;
+  document.body.classList.add("is-reading");
   updatePlayButton();
   renderCurrentWord();
   scheduleNextWord();
@@ -358,7 +383,7 @@ function getPdfJs() {
   if (!lib.GlobalWorkerOptions.workerSrc) {
     lib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
   }
-  return lib;
+  return lib;   
 }
 
 function clearPdfState() {
@@ -711,8 +736,14 @@ document.addEventListener("keydown", (e) => {
     stepWpm(-1);
   }
 });
-
+document.querySelectorAll(".theme-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    applyTheme(btn.dataset.theme, true);
+    btn.blur();
+  });
+});
 /* Initialisation */
 els.textInput.value = SAMPLE_TEXT;
 setWpm(100);
 loadText(SAMPLE_TEXT, "Texte d’exemple chargé");
+applyTheme(getPreferredTheme(), false);

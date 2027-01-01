@@ -4,13 +4,35 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Lecteur RSVP — V1</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("rsvp-theme");
+        var valid = ["clair", "sepia", "sombre", "nuit"];
+        var theme = valid.indexOf(saved) !== -1
+          ? saved
+          : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "sombre" : "clair");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "clair");
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="container">
     <header class="app-header">
-      <h1>Lecteur RSVP <span class="badge">V1</span></h1>
-      <p class="subtitle">Lecture mot à mot avec point pivot (ORP) et pauses dynamiques.</p>
+      <div class="header-text">
+        <h1>Lecteur RSVP <span class="badge">V1</span></h1>
+        <p class="subtitle">Lecture mot à mot avec point pivot (ORP) et pauses dynamiques.</p>
+      </div>
+      <div class="theme-switcher" role="group" aria-label="Thème visuel">
+        <button type="button" class="theme-btn" data-theme="clair" aria-pressed="true">Clair</button>
+        <button type="button" class="theme-btn" data-theme="sepia" aria-pressed="false">Sépia</button>
+        <button type="button" class="theme-btn" data-theme="sombre" aria-pressed="false">Sombre</button>
+        <button type="button" class="theme-btn" data-theme="nuit" aria-pressed="false">Nuit</button>
+      </div>
     </header>
 
     <section class="reader-card" aria-label="Zone de lecture">
@@ -84,7 +106,7 @@
     <details class="import-card" open>
       <summary>Importer ou modifier le texte</summary>
       <div class="import-body">
-                <div class="import-actions">
+        <div class="import-actions">
           <label class="btn btn-secondary file-label">
             Charger un fichier (.txt / .md / .pdf)
             <input
@@ -113,12 +135,11 @@
           id="text-input"
           rows="7"
           placeholder="Colle ton texte ici ou charge un fichier .txt / .md / .pdf..."
-        >
-        </textarea>
+        ></textarea>
       </div>
     </details>
   </main>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
-    <script src="app.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <script src="app.js" defer></script>
 </body>
 </html>
