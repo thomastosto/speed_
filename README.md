@@ -2,7 +2,7 @@
 
 Petite application web de lecture rapide mot à mot (**RSVP** — *Rapid Serial Visual Presentation*), utilisable directement dans le navigateur sans serveur ni installation.
 
-* **Démo en ligne :** `https://<ton-pseudo>.github.io/<nom-du-depot>/` *(à remplacer une fois GitHub Pages activé)*
+* **Démo en ligne :** `https://thomastosto.github.io/speed_/`
 * **Version actuelle :** V1
 
 ## Fonctionnalités
