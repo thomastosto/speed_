@@ -15,8 +15,11 @@ const ATTACH_NEXT_RE = /^[«“‘(\[—–-]+$/;
 const ALNUM_CHAR_RE = /[\p{L}\p{N}]/u;
 const THEME_STORAGE_KEY = "rsvp-theme";
 const VALID_THEMES = ["clair", "sepia", "sombre", "nuit"];
-const PDF_WORKER_URL =
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const PDF_WORKER_URL ="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const MAX_TEXT_BYTES = 5 * 1024 * 1024;   // 5 Mo pour .txt / .md
+const MAX_PDF_BYTES = 50 * 1024 * 1024;   // 50 Mo pour .pdf
+const MAX_TEXT_CHARS = 2_000_000;         // ~300 000 mots max
+
 function getPreferredTheme() {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -51,6 +54,9 @@ const state = {
     pdfDoc: null,
     pdfName: "",
     loadJobId: 0,
+    isLoading: false,
+    loadingJobId: 0,
+
 
 };
 
@@ -79,7 +85,7 @@ const els = {
     pdfStart: document.getElementById("pdf-start"),
     pdfEnd: document.getElementById("pdf-end"),
     btnPdfApply: document.getElementById("btn-pdf-apply"),
-
+    fileLabel: document.querySelector(".file-label"),
 };
 
 /**
@@ -256,7 +262,7 @@ function updateStats() {
 
   els.progressSlider.max = Math.max(0, total - 1);
   els.progressSlider.value = total === 0 ? 0 : state.currentIndex;
-  els.progressSlider.disabled = total === 0;
+  els.progressSlider.disabled = state.isLoading || total === 0;
   els.progressLabel.textContent = `Mot ${currentDisplay} / ${total}`;
 
   const remainingWords = Math.max(0, total - state.currentIndex);
@@ -386,6 +392,43 @@ function getPdfJs() {
   return lib;   
 }
 
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+function setLoading(loading, jobId = state.loadingJobId) {
+  state.isLoading = loading;
+  if (loading) {
+    state.loadingJobId = jobId;
+  }
+
+  document.body.classList.toggle("is-loading", loading);
+  els.fileStatus.setAttribute("aria-busy", String(loading));
+
+  const controls = [
+    els.fileInput,
+    els.btnLoad,
+    els.btnPdfApply,
+    els.pdfStart,
+    els.pdfEnd,
+    els.btnPlay,
+    els.btnRestart,
+    els.btnPrev,
+    els.btnNext,
+    els.textInput,
+  ];
+  for (const el of controls) {
+    if (el) el.disabled = loading;
+  }
+  els.progressSlider.disabled = loading || state.tokens.length === 0;
+  if (els.fileLabel) {
+    els.fileLabel.classList.toggle("is-disabled", loading);
+  }
+
+  // Pour tester, les boutons gardent leur texte d'origine (simplement grisés/bloqués).
+  // Plus tard, tu pourras changer els.btnLoad.textContent ici si tu veux un libellé "Chargement…".
+}
+
 function clearPdfState() {
   state.loadJobId++;
   if (state.pdfDoc) {
@@ -394,7 +437,6 @@ function clearPdfState() {
   }
   state.pdfName = "";
   els.pdfPagesBar.hidden = true;
-  els.btnPdfApply.disabled = false;
 }
 
 /**
@@ -527,7 +569,7 @@ function cleanPdfText(raw) {
     .join("\n\n");
 }
 
-async function extractAndLoadPdfPages(startPage, endPage) {
+async function runPdfExtraction(startPage, endPage, jobId) {
   const pdf = state.pdfDoc;
   if (!pdf) return;
 
@@ -538,49 +580,73 @@ async function extractAndLoadPdfPages(startPage, endPage) {
   els.pdfStart.value = from;
   els.pdfEnd.value = to;
 
-  const jobId = ++state.loadJobId;
+  const pageTexts = [];
+  for (let pageNum = from; pageNum <= to; pageNum++) {
+    if (jobId !== state.loadJobId) return;
+    els.fileStatus.textContent = `Extraction PDF : page ${pageNum} / ${to}…`;
+    const page = await pdf.getPage(pageNum);
+    const content = await page.getTextContent();
+    const pageText = pageItemsToText(content.items);
+    if (pageText) pageTexts.push(pageText);
+    if (typeof page.cleanup === "function") page.cleanup();
+  }
+
+  if (jobId !== state.loadJobId) return;
+
+  // Laisse le navigateur afficher le message avant le découpage synchrone du texte
+  els.fileStatus.textContent = "Préparation du texte…";
+  await nextFrame();
+  if (jobId !== state.loadJobId) return;
+
+  const cleaned = cleanPdfText(pageTexts.join("\n\n"));
+  if (!cleaned) {
+    els.fileStatus.textContent =
+      "Aucun texte détecté (PDF probablement scanné / image — OCR nécessaire).";
+    return;
+  }
+
+  if (cleaned.length > MAX_TEXT_CHARS) {
+    els.fileStatus.textContent =
+      "Texte extrait trop long (limite : 2 000 000 caractères). Sélectionne moins de pages.";
+    return;
+  }
+
+  els.textInput.value = cleaned;
+  const label =
+    from === 1 && to === total
+      ? `${state.pdfName} (${total} p.)`
+      : `${state.pdfName} (p. ${from}–${to})`;
+  loadText(cleaned, label);
+}
+
+async function extractAndLoadPdfPages(startPage, endPage) {
+  if (state.isLoading || !state.pdfDoc) return;
+
   pause();
-  els.btnPdfApply.disabled = true;
+  const jobId = ++state.loadJobId;
+  setLoading(true, jobId);
 
   try {
-    const pageTexts = [];
-    for (let pageNum = from; pageNum <= to; pageNum++) {
-      if (jobId !== state.loadJobId) return;
-      els.fileStatus.textContent = `Extraction PDF : page ${pageNum} / ${to}...`;
-      const page = await pdf.getPage(pageNum);
-      const content = await page.getTextContent();
-      const pageText = pageItemsToText(content.items);
-      if (pageText) pageTexts.push(pageText);
-      if (typeof page.cleanup === "function") page.cleanup();
-    }
-
-    if (jobId !== state.loadJobId) return;
-
-    const cleaned = cleanPdfText(pageTexts.join("\n\n"));
-    if (!cleaned) {
-      els.fileStatus.textContent =
-        "Aucun texte détecté (PDF probablement scanné / image — OCR nécessaire).";
-      return;
-    }
-
-    els.textInput.value = cleaned;
-    const label =
-      from === 1 && to === total
-        ? `${state.pdfName} (${total} p.)`
-        : `${state.pdfName} (p. ${from}–${to})`;
-    loadText(cleaned, label);
+    await runPdfExtraction(startPage, endPage, jobId);
   } catch (err) {
     if (jobId !== state.loadJobId) return;
     console.error(err);
     els.fileStatus.textContent = "Erreur lors de l’extraction du texte PDF.";
   } finally {
-    if (jobId === state.loadJobId) {
-      els.btnPdfApply.disabled = false;
+    if (jobId === state.loadingJobId) {
+      setLoading(false);
     }
   }
 }
 
 async function handlePdfFile(file) {
+  if (state.isLoading) return;
+
+  if (file.size > MAX_PDF_BYTES) {
+    els.fileStatus.textContent = "Fichier PDF trop volumineux (limite : 50 Mo).";
+    return;
+  }
+
   const pdfjsLib = getPdfJs();
   if (!pdfjsLib) {
     els.fileStatus.textContent =
@@ -588,9 +654,11 @@ async function handlePdfFile(file) {
     return;
   }
 
+  pause();
   clearPdfState();
   const jobId = ++state.loadJobId;
-  els.fileStatus.textContent = `Ouverture de ${file.name}...`;
+  setLoading(true, jobId);
+  els.fileStatus.textContent = `Ouverture de ${file.name}…`;
 
   try {
     const buffer = await file.arrayBuffer();
@@ -616,7 +684,7 @@ async function handlePdfFile(file) {
     els.pdfEnd.value = pdf.numPages;
     els.pdfPagesBar.hidden = false;
 
-    await extractAndLoadPdfPages(1, pdf.numPages);
+    await runPdfExtraction(1, pdf.numPages, jobId);
   } catch (err) {
     if (jobId !== state.loadJobId) return;
     console.error(err);
@@ -627,32 +695,41 @@ async function handlePdfFile(file) {
       els.fileStatus.textContent =
         "Impossible de lire ce PDF (fichier invalide ou non supporté).";
     }
+  } finally {
+    if (jobId === state.loadingJobId) {
+      setLoading(false);
+    }
   }
 }
 
-
+/* Événements */
 /* Événements */
 els.btnPlay.addEventListener("click", () => {
+  if (state.isLoading) return;
   togglePlay();
   els.btnPlay.blur();
 });
 
 els.btnRestart.addEventListener("click", () => {
+  if (state.isLoading) return;
   setIndex(0);
   els.btnRestart.blur();
 });
 
 els.btnPrev.addEventListener("click", () => {
+  if (state.isLoading) return;
   setIndex(findPrevSentenceStart(state.currentIndex));
   els.btnPrev.blur();
 });
 
 els.btnNext.addEventListener("click", () => {
+  if (state.isLoading) return;
   setIndex(findNextSentenceStart(state.currentIndex));
   els.btnNext.blur();
 });
 
 els.progressSlider.addEventListener("input", (e) => {
+  if (state.isLoading) return;
   setIndex(Number(e.target.value));
 });
 
@@ -668,18 +745,40 @@ els.togglePauses.addEventListener("change", (e) => {
   updateStats();
 });
 
-els.btnLoad.addEventListener("click", () => {
+els.btnLoad.addEventListener("click", async () => {
+  if (state.isLoading) return;
+
+  const raw = els.textInput.value;
+  if (raw.length > MAX_TEXT_CHARS) {
+    els.fileStatus.textContent = "Texte trop long (limite : 2 000 000 caractères).";
+    return;
+  }
+
+  pause();
   clearPdfState();
-  loadText(els.textInput.value, "Texte personnalisé");
+  const jobId = ++state.loadJobId;
+  setLoading(true, jobId);
+  els.fileStatus.textContent = "Préparation du texte…";
+
+  try {
+    await nextFrame();
+    if (jobId !== state.loadJobId) return;
+    loadText(raw, "Texte personnalisé");
+  } finally {
+    if (jobId === state.loadingJobId) {
+      setLoading(false);
+    }
+  }
 });
+
 els.btnPdfApply.addEventListener("click", () => {
   extractAndLoadPdfPages(Number(els.pdfStart.value), Number(els.pdfEnd.value));
 });
 
 els.fileInput.addEventListener("change", (e) => {
   const file = e.target.files?.[0];
-  if (!file) return;
   e.target.value = "";
+  if (!file || state.isLoading) return;
 
   const isPdf =
     file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
@@ -689,21 +788,55 @@ els.fileInput.addEventListener("change", (e) => {
     return;
   }
 
+  if (file.size > MAX_TEXT_BYTES) {
+    els.fileStatus.textContent = "Fichier texte trop volumineux (limite : 5 Mo).";
+    return;
+  }
+
+  pause();
   clearPdfState();
-  const jobId = state.loadJobId;
+  const jobId = ++state.loadJobId;
+  setLoading(true, jobId);
+  els.fileStatus.textContent = `Lecture de ${file.name}…`;
+
   const reader = new FileReader();
-  reader.onload = () => {
+  const handleReaderFail = () => {
     if (jobId !== state.loadJobId) return;
-    const content = typeof reader.result === "string" ? reader.result : "";
-    els.textInput.value = content;
-    loadText(content, file.name);
+    els.fileStatus.textContent = "Erreur lors de la lecture du fichier.";
+    if (jobId === state.loadingJobId) {
+      setLoading(false);
+    }
   };
-  reader.onerror = () => {
-    if (jobId !== state.loadJobId) return;
-    els.fileStatus.textContent = "Erreur lors de la lecture du fichier";
+
+  reader.onload = async () => {
+    try {
+      if (jobId !== state.loadJobId) return;
+      const content = typeof reader.result === "string" ? reader.result : "";
+      if (content.length > MAX_TEXT_CHARS) {
+        els.fileStatus.textContent = "Texte trop long (limite : 2 000 000 caractères).";
+        return;
+      }
+      els.fileStatus.textContent = "Préparation du texte…";
+      await nextFrame();
+      if (jobId !== state.loadJobId) return;
+      els.textInput.value = content;
+      loadText(content, file.name);
+    } finally {
+      if (jobId === state.loadingJobId) {
+        setLoading(false);
+      }
+    }
   };
-  reader.readAsText(file, "UTF-8");
+  reader.onerror = handleReaderFail;
+  reader.onabort = handleReaderFail;
+
+  try {
+    reader.readAsText(file, "UTF-8");
+  } catch {
+    handleReaderFail();
+  }
 });
+
 
 document.addEventListener("keydown", (e) => {
   const tag = e.target.tagName;
@@ -716,7 +849,13 @@ document.addEventListener("keydown", (e) => {
   }
 
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-
+  if (
+    state.isLoading &&
+    (e.code === "Space" || e.code === "ArrowLeft" || e.code === "ArrowRight")
+  ) {
+    e.preventDefault();
+    return;
+  }
   if (e.code === "Space") {
     e.preventDefault();
     togglePlay();

@@ -624,3 +624,15 @@ body.is-reading .speed-panel:focus-within {
     transition: none;
   }
 }
+.btn:disabled,
+.file-label.is-disabled,
+textarea:disabled,
+.pdf-pages-bar input[type="number"]:disabled {
+  opacity: 0.55;
+  cursor: wait;
+  pointer-events: none;
+}
+
+body.is-loading {
+  cursor: wait;
+}
