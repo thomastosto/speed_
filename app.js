@@ -8,6 +8,9 @@ N’hésite pas à utiliser la flèche gauche pour relire la phrase en cours, pu
 
 const MIN_WPM = 60;
 const MAX_WPM = 800;
+const PDF_WORKER_URL =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
 
 const SENTENCE_END_RE = /[.!?…][\s\u00A0\u202F»”’)"'\]]*$/;
 const CLAUSE_END_RE = /[,;:—–][\s\u00A0\u202F»”’)"'\]]*$/;
@@ -16,35 +19,45 @@ const ATTACH_NEXT_RE = /^[«“‘(\[—–-]+$/;
 const ALNUM_CHAR_RE = /[\p{L}\p{N}]/u;
 
 const state = {
-  tokens: [],
-  cumulativeWeights: [0],
-  currentIndex: 0,
-  wpm: 100,
-  dynamicPauses: true,
-  isPlaying: false,
-  timerId: null,
+    tokens: [],
+    cumulativeWeights: [0],
+    currentIndex: 0,
+    wpm: 100,
+    dynamicPauses: true,
+    isPlaying: false,
+    timerId: null,
+    pdfDoc: null,
+    pdfName: "",
+    loadJobId: 0,
+
 };
 
 const els = {
-  wordBefore: document.getElementById("word-before"),
-  wordPivot: document.getElementById("word-pivot"),
-  wordAfter: document.getElementById("word-after"),
-  progressSlider: document.getElementById("progress-slider"),
-  progressLabel: document.getElementById("progress-label"),
-  timeRemaining: document.getElementById("time-remaining"),
-  btnRestart: document.getElementById("btn-restart"),
-  btnPrev: document.getElementById("btn-prev"),
-  btnPlay: document.getElementById("btn-play"),
-  btnNext: document.getElementById("btn-next"),
-  wpmMinus: document.getElementById("wpm-minus"),
-  wpmSlider: document.getElementById("wpm-slider"),
-  wpmPlus: document.getElementById("wpm-plus"),
-  wpmValue: document.getElementById("wpm-value"),
-  togglePauses: document.getElementById("toggle-pauses"),
-  textInput: document.getElementById("text-input"),
-  fileInput: document.getElementById("file-input"),
-  btnLoad: document.getElementById("btn-load"),
-  fileStatus: document.getElementById("file-status"),
+    wordBefore: document.getElementById("word-before"),
+    wordPivot: document.getElementById("word-pivot"),
+    wordAfter: document.getElementById("word-after"),
+    progressSlider: document.getElementById("progress-slider"),
+    progressLabel: document.getElementById("progress-label"),
+    timeRemaining: document.getElementById("time-remaining"),
+    btnRestart: document.getElementById("btn-restart"),
+    btnPrev: document.getElementById("btn-prev"),
+    btnPlay: document.getElementById("btn-play"),
+    btnNext: document.getElementById("btn-next"),
+    wpmMinus: document.getElementById("wpm-minus"),
+    wpmSlider: document.getElementById("wpm-slider"),
+    wpmPlus: document.getElementById("wpm-plus"),
+    wpmValue: document.getElementById("wpm-value"),
+    togglePauses: document.getElementById("toggle-pauses"),
+    textInput: document.getElementById("text-input"),
+    fileInput: document.getElementById("file-input"),
+    btnLoad: document.getElementById("btn-load"),
+    fileStatus: document.getElementById("file-status"),
+    pdfPagesBar: document.getElementById("pdf-pages-bar"),
+    pdfInfo: document.getElementById("pdf-info"),
+    pdfStart: document.getElementById("pdf-start"),
+    pdfEnd: document.getElementById("pdf-end"),
+    btnPdfApply: document.getElementById("btn-pdf-apply"),
+
 };
 
 /**
@@ -338,6 +351,261 @@ function loadText(rawText, label = "Texte chargé") {
   renderCurrentWord();
 }
 
+/*fonctions d'extraction pdf */
+function getPdfJs() {
+  const lib = window.pdfjsLib || window["pdfjs-dist/build/pdf"];
+  if (!lib) return null;
+  if (!lib.GlobalWorkerOptions.workerSrc) {
+    lib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+  }
+  return lib;
+}
+
+function clearPdfState() {
+  state.loadJobId++;
+  if (state.pdfDoc) {
+    state.pdfDoc.destroy().catch(() => {});
+    state.pdfDoc = null;
+  }
+  state.pdfName = "";
+  els.pdfPagesBar.hidden = true;
+  els.btnPdfApply.disabled = false;
+}
+
+/**
+ * Reconstruit les lignes et paragraphes d'une page à partir des coordonnées PDF.js.
+ */
+function pageItemsToText(items) {
+  const lines = [];
+  let currentLine = "";
+  let lastY = null;
+  let lastXEnd = null;
+  let lastFontH = 12;
+
+  for (const item of items) {
+    if (typeof item.str !== "string") continue;
+
+    const text = item.str;
+    const tr = item.transform || [12, 0, 0, 12, 0, 0];
+    const fontH = Math.max(1, Math.abs(tr[3]) || Math.abs(tr[0]) || lastFontH);
+    const x = tr[4];
+    const y = tr[5];
+    const width = typeof item.width === "number" ? item.width : 0;
+
+    if (text.trim() === "") {
+      if (item.hasEOL) {
+        lines.push({ text: currentLine.trim(), y: lastY, fontH: lastFontH });
+        currentLine = "";
+        lastY = null;
+        lastXEnd = null;
+      } else if (currentLine && !currentLine.endsWith(" ")) {
+        currentLine += " ";
+      }
+      continue;
+    }
+
+    if (lastY !== null && Math.abs(y - lastY) > Math.max(fontH, lastFontH) * 0.5) {
+      lines.push({ text: currentLine.trim(), y: lastY, fontH: lastFontH });
+      currentLine = "";
+      lastXEnd = null;
+    }
+
+    if (currentLine.length > 0 && lastXEnd !== null) {
+      const xGap = x - lastXEnd;
+      const needsSpace =
+        xGap > Math.max(fontH, lastFontH) * 0.16 &&
+        !currentLine.endsWith(" ") &&
+        !currentLine.endsWith("’") &&
+        !currentLine.endsWith("'") &&
+        !currentLine.endsWith("-") &&
+        !text.startsWith(" ");
+      if (needsSpace) currentLine += " ";
+    }
+
+    currentLine += text;
+    lastY = y;
+    lastFontH = fontH;
+    lastXEnd = width > 0 ? x + width : null;
+
+    if (item.hasEOL) {
+      lines.push({ text: currentLine.trim(), y: lastY, fontH: lastFontH });
+      currentLine = "";
+      lastY = null;
+      lastXEnd = null;
+    }
+  }
+
+  if (currentLine.trim()) {
+    lines.push({ text: currentLine.trim(), y: lastY, fontH: lastFontH });
+  }
+
+  const nonEmpty = lines.filter((l) => l.text.length > 0);
+  if (nonEmpty.length === 0) return "";
+
+  // Médiane des interlignes pour détecter les vrais sauts de paragraphe
+  const lineGaps = [];
+  for (let i = 1; i < nonEmpty.length; i++) {
+    const prev = nonEmpty[i - 1];
+    const cur = nonEmpty[i];
+    if (prev.y !== null && cur.y !== null) {
+      const dy = Math.abs(prev.y - cur.y);
+      const refH = Math.max(prev.fontH, cur.fontH);
+      if (dy > refH * 0.4 && dy < refH * 3) lineGaps.push(dy);
+    }
+  }
+  lineGaps.sort((a, b) => a - b);
+  const typicalGap =
+    lineGaps.length > 0 ? lineGaps[Math.floor(lineGaps.length / 2)] : 14;
+
+  let out = nonEmpty[0].text;
+  for (let i = 1; i < nonEmpty.length; i++) {
+    const prev = nonEmpty[i - 1];
+    const cur = nonEmpty[i];
+    const refH = Math.max(prev.fontH, cur.fontH);
+    const dy =
+      prev.y !== null && cur.y !== null ? Math.abs(prev.y - cur.y) : typicalGap;
+    const isBreak =
+      dy > Math.max(typicalGap * 1.35, refH * 1.15) ||
+      prev.fontH > cur.fontH * 1.25 ||
+      cur.fontH > prev.fontH * 1.25 ||
+      (dy > typicalGap * 1.05 && /[.!?…»”)]$/.test(prev.text) && prev.text.length < 70);
+
+    out += isBreak ? "\n\n" + cur.text : "\n" + cur.text;
+  }
+
+  return out;
+}
+
+/**
+ * Nettoie les ligatures, césures et retours à la ligne internes aux paragraphes.
+ */
+function cleanPdfText(raw) {
+  const normalized = raw
+    .replace(/\uFB00/g, "ff")
+    .replace(/\uFB01/g, "fi")
+    .replace(/\uFB02/g, "fl")
+    .replace(/\uFB03/g, "ffi")
+    .replace(/\uFB04/g, "ffl")
+    .replace(/\u00AD[ \t]*\n?[ \t]*/g, "")
+    .replace(/([\p{L}])-[ \t]*\n[ \t]*([\p{Ll}])/gu, "$1$2");
+
+  return normalized
+    .split(/\n{2,}/)
+    .map((p) =>
+      p
+        .replace(/\n+/g, " ")
+        .replace(/[ \t]{2,}/g, " ")
+        .replace(/[ \t]+([.,)])/g, "$1")
+        .trim()
+    )
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+async function extractAndLoadPdfPages(startPage, endPage) {
+  const pdf = state.pdfDoc;
+  if (!pdf) return;
+
+  const total = pdf.numPages;
+  const from = Math.max(1, Math.min(total, Math.floor(startPage) || 1));
+  const to = Math.max(from, Math.min(total, Math.floor(endPage) || total));
+
+  els.pdfStart.value = from;
+  els.pdfEnd.value = to;
+
+  const jobId = ++state.loadJobId;
+  pause();
+  els.btnPdfApply.disabled = true;
+
+  try {
+    const pageTexts = [];
+    for (let pageNum = from; pageNum <= to; pageNum++) {
+      if (jobId !== state.loadJobId) return;
+      els.fileStatus.textContent = `Extraction PDF : page ${pageNum} / ${to}...`;
+      const page = await pdf.getPage(pageNum);
+      const content = await page.getTextContent();
+      const pageText = pageItemsToText(content.items);
+      if (pageText) pageTexts.push(pageText);
+      if (typeof page.cleanup === "function") page.cleanup();
+    }
+
+    if (jobId !== state.loadJobId) return;
+
+    const cleaned = cleanPdfText(pageTexts.join("\n\n"));
+    if (!cleaned) {
+      els.fileStatus.textContent =
+        "Aucun texte détecté (PDF probablement scanné / image — OCR nécessaire).";
+      return;
+    }
+
+    els.textInput.value = cleaned;
+    const label =
+      from === 1 && to === total
+        ? `${state.pdfName} (${total} p.)`
+        : `${state.pdfName} (p. ${from}–${to})`;
+    loadText(cleaned, label);
+  } catch (err) {
+    if (jobId !== state.loadJobId) return;
+    console.error(err);
+    els.fileStatus.textContent = "Erreur lors de l’extraction du texte PDF.";
+  } finally {
+    if (jobId === state.loadJobId) {
+      els.btnPdfApply.disabled = false;
+    }
+  }
+}
+
+async function handlePdfFile(file) {
+  const pdfjsLib = getPdfJs();
+  if (!pdfjsLib) {
+    els.fileStatus.textContent =
+      "PDF.js n’est pas chargé (vérifie ta connexion Internet).";
+    return;
+  }
+
+  clearPdfState();
+  const jobId = ++state.loadJobId;
+  els.fileStatus.textContent = `Ouverture de ${file.name}...`;
+
+  try {
+    const buffer = await file.arrayBuffer();
+    if (jobId !== state.loadJobId) return;
+
+    const loadingTask = pdfjsLib.getDocument({
+      data: new Uint8Array(buffer),
+      isEvalSupported: false,
+    });
+    const pdf = await loadingTask.promise;
+
+    if (jobId !== state.loadJobId) {
+      pdf.destroy().catch(() => {});
+      return;
+    }
+
+    state.pdfDoc = pdf;
+    state.pdfName = file.name;
+    els.pdfInfo.textContent = `PDF chargé : ${pdf.numPages} page${pdf.numPages > 1 ? "s" : ""}`;
+    els.pdfStart.max = pdf.numPages;
+    els.pdfEnd.max = pdf.numPages;
+    els.pdfStart.value = 1;
+    els.pdfEnd.value = pdf.numPages;
+    els.pdfPagesBar.hidden = false;
+
+    await extractAndLoadPdfPages(1, pdf.numPages);
+  } catch (err) {
+    if (jobId !== state.loadJobId) return;
+    console.error(err);
+    clearPdfState();
+    if (err?.name === "PasswordException") {
+      els.fileStatus.textContent = "Ce PDF est protégé par un mot de passe.";
+    } else {
+      els.fileStatus.textContent =
+        "Impossible de lire ce PDF (fichier invalide ou non supporté).";
+    }
+  }
+}
+
+
 /* Événements */
 els.btnPlay.addEventListener("click", () => {
   togglePlay();
@@ -376,31 +644,52 @@ els.togglePauses.addEventListener("change", (e) => {
 });
 
 els.btnLoad.addEventListener("click", () => {
+  clearPdfState();
   loadText(els.textInput.value, "Texte personnalisé");
+});
+els.btnPdfApply.addEventListener("click", () => {
+  extractAndLoadPdfPages(Number(els.pdfStart.value), Number(els.pdfEnd.value));
 });
 
 els.fileInput.addEventListener("change", (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
+  e.target.value = "";
 
+  const isPdf =
+    file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+
+  if (isPdf) {
+    handlePdfFile(file);
+    return;
+  }
+
+  clearPdfState();
+  const jobId = state.loadJobId;
   const reader = new FileReader();
   reader.onload = () => {
+    if (jobId !== state.loadJobId) return;
     const content = typeof reader.result === "string" ? reader.result : "";
     els.textInput.value = content;
     loadText(content, file.name);
   };
   reader.onerror = () => {
+    if (jobId !== state.loadJobId) return;
     els.fileStatus.textContent = "Erreur lors de la lecture du fichier";
   };
   reader.readAsText(file, "UTF-8");
-  e.target.value = "";
 });
 
 document.addEventListener("keydown", (e) => {
   const tag = e.target.tagName;
-  if (tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && e.target.type === "text")) {
+    if (
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    (tag === "INPUT" && (e.target.type === "text" || e.target.type === "number"))
+  ) {
     return;
   }
+
   if (e.ctrlKey || e.metaKey || e.altKey) return;
 
   if (e.code === "Space") {
