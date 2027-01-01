@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lecteur RSVP — V1</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="app-header">
+      <h1>Lecteur RSVP <span class="badge">V1</span></h1>
+      <p class="subtitle">Lecture mot à mot avec point pivot (ORP) et pauses dynamiques.</p>
+    </header>
+
+    <section class="reader-card" aria-label="Zone de lecture">
+      <div class="word-stage" id="word-stage" aria-live="off">
+        <span class="word-before" id="word-before"></span>
+        <span class="word-pivot" id="word-pivot"></span>
+        <span class="word-after" id="word-after"></span>
+      </div>
+
+      <div class="progress-wrap">
+        <input
+          type="range"
+          id="progress-slider"
+          min="0"
+          max="0"
+          value="0"
+          aria-label="Position dans le texte"
+        >
+        <div class="progress-meta">
+          <span id="progress-label">Mot 0 / 0</span>
+          <span id="time-remaining">~0:00 restantes</span>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <button type="button" id="btn-restart" class="btn btn-secondary" title="Revenir au début">
+          ↺ Début
+        </button>
+        <button type="button" id="btn-prev" class="btn btn-secondary" title="Répéter la phrase (←)">
+          ← Phrase
+        </button>
+        <button type="button" id="btn-play" class="btn btn-primary" title="Lecture / Pause (Espace)">
+          ▶ Lecture
+        </button>
+        <button type="button" id="btn-next" class="btn btn-secondary" title="Phrase suivante (→)">
+          Phrase →
+        </button>
+      </div>
+
+      <div class="speed-panel">
+        <div class="speed-header">
+          <label for="wpm-slider">Vitesse</label>
+          <div class="speed-readout">
+            <button type="button" id="wpm-minus" class="btn-step" aria-label="Ralentir">−</button>
+            <strong id="wpm-value">100</strong> <span>WPM</span>
+            <button type="button" id="wpm-plus" class="btn-step" aria-label="Accélérer">+</button>
+          </div>
+        </div>
+        <input
+          type="range"
+          id="wpm-slider"
+          min="60"
+          max="800"
+          step="5"
+          value="100"
+        >
+        <div class="speed-options">
+          <label class="checkbox-label">
+            <input type="checkbox" id="toggle-pauses" checked>
+            Pauses dynamiques (virgules, points, mots longs)
+          </label>
+        </div>
+      </div>
+
+      <p class="shortcuts-hint">
+        Raccourcis : <kbd>Espace</kbd> lecture/pause · <kbd>←</kbd> répéter la phrase ·
+        <kbd>→</kbd> phrase suivante · <kbd>↑</kbd>/<kbd>↓</kbd> vitesse
+      </p>
+    </section>
+
+    <details class="import-card" open>
+      <summary>Importer ou modifier le texte</summary>
+      <div class="import-body">
+        <div class="import-actions">
+          <label class="btn btn-secondary file-label">
+            Charger un fichier (.txt / .md)
+            <input type="file" id="file-input" accept=".txt,.md,text/plain,text/markdown" hidden>
+          </label>
+          <button type="button" id="btn-load" class="btn btn-primary">Charger le texte</button>
+          <span id="file-status" class="file-status">Texte d’exemple chargé</span>
+        </div>
+        <textarea
+          id="text-input"
+          rows="7"
+          placeholder="Colle ton texte ici ou charge un fichier .txt / .md..."
+        ></textarea>
+      </div>
+    </details>
+  </main>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

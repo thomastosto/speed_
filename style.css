@@ -1,0 +1,362 @@
+:root {
+  --bg: #f6f3ec;
+  --surface: #fffdf8;
+  --surface-stage: #fbf8f1;
+  --text: #1f252b;
+  --muted: #626c75;
+  --border: #dfd8ca;
+  --accent: #c44536;
+  --accent-hover: #a8382a;
+  --guide: #d4cab7;
+  --focus: #2c6e91;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 24px 16px 48px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.container {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.badge {
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--border);
+  color: var(--text);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.reader-card,
+.import-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: 0 2px 10px rgba(31, 37, 43, 0.04);
+}
+
+/* Zone d'affichage ORP : la colonne du milieu reste centrée au pixel près */
+.word-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  min-height: 144px;
+  padding: 40px 16px;
+  background: var(--surface-stage);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: clamp(1.75rem, 5vw, 3.1rem);
+  font-weight: 500;
+  letter-spacing: 0.025em;
+  line-height: 1.1;
+  user-select: none;
+  overflow: hidden;
+}
+
+.word-stage::before,
+.word-stage::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2px;
+  height: 18px;
+  background: var(--guide);
+}
+
+.word-stage::before {
+  top: 10px;
+}
+
+.word-stage::after {
+  bottom: 10px;
+}
+
+.word-before {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.word-pivot {
+  color: var(--accent);
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.word-after {
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* Progression */
+.progress-wrap {
+  margin-top: 18px;
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+/* Boutons de contrôle */
+.controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn:focus-visible,
+.btn-step:focus-visible,
+textarea:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  min-width: 130px;
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.btn-secondary {
+  background: var(--surface-stage);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.btn-secondary:hover {
+  background: #efeadd;
+}
+
+/* Réglage vitesse */
+.speed-panel {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.speed-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.speed-readout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1rem;
+}
+
+.speed-readout strong {
+  min-width: 3ch;
+  text-align: center;
+  font-size: 1.15rem;
+}
+
+.btn-step {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-stage);
+  color: var(--text);
+  font-size: 1.1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-step:hover {
+  background: #efeadd;
+}
+
+.speed-options {
+  margin-top: 10px;
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.shortcuts-hint {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: inherit;
+  font-size: 0.78rem;
+  background: var(--surface-stage);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+/* Panneau d'import */
+.import-card summary {
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.import-body {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.file-label {
+  display: inline-block;
+}
+
+.file-status {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-stage);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+@media (max-width: 520px) {
+  body {
+    padding: 12px 10px 32px;
+  }
+
+  .reader-card,
+  .import-card {
+    padding: 14px;
+    border-radius: 12px;
+  }
+
+  .word-stage {
+    min-height: 128px;
+    padding: 36px 8px;
+    font-size: clamp(1.3rem, 6.2vw, 2rem);
+    letter-spacing: 0.015em;
+  }
+
+  .controls-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .btn {
+    padding: 11px 8px;
+    font-size: 0.88rem;
+  }
+
+  .btn-primary {
+    grid-column: 1 / -1;
+    order: -1;
+    min-width: 0;
+  }
+
+  .btn-step {
+    width: 38px;
+    height: 38px;
+  }
+
+  .progress-meta {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  textarea {
+    font-size: 16px;
+  }
+
+  .shortcuts-hint {
+    display: none;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .shortcuts-hint {
+    display: none;
+  }
+}
